@@ -1,0 +1,51 @@
+{
+  "name": "@zephren/scripts",
+  "version": "0.1.0",
+  "description": "Shared CLI scripts for linking and publishing @zephren/* packages",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "zephren-links": "./dist/bin/zephren-links.js",
+    "zephren-publish": "./dist/bin/zephren-publish.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./links": {
+      "types": "./dist/links/index.d.ts",
+      "import": "./dist/links/index.js"
+    },
+    "./publish": {
+      "types": "./dist/publish/index.d.ts",
+      "import": "./dist/publish/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zephren/scripts.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "scripts": {
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit",
+    "build:js": "bun build src/index.ts src/links/index.ts src/publish/index.ts src/bin/zephren-links.ts src/bin/zephren-publish.ts --outdir dist --root src --target bun --format esm --packages external --sourcemap=linked",
+    "build:types": "tsc -p tsconfig.build.json",
+    "build": "bun run clean && bun run build:js && bun run build:types && chmod +x dist/bin/zephren-links.js dist/bin/zephren-publish.js",
+    "test": "bun test tests",
+    "prepublishOnly": "bun run typecheck && bun run test && bun run build",
+    "package:publish": "npm version patch --no-git-tag-version && git add . && git commit -m 'Publish' && git push"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}
