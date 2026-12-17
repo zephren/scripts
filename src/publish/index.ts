@@ -25,6 +25,7 @@ export interface ZephrenPackage {
   dir: string;
   exists: boolean;
   hasPublishScript: boolean;
+  deps: string[];
 }
 
 export interface ZephrenPublishOptions {
@@ -92,12 +93,15 @@ export function collectZephrenPackages(
         dir,
         exists: false,
         hasPublishScript: false,
+        deps: [],
       });
       return;
     }
 
+    const deps = extractZephrenDeps(pkgJson);
+
     // Visit transitive @zephren/* dependencies first
-    for (const depName of extractZephrenDeps(pkgJson)) {
+    for (const depName of deps) {
       visit(depName);
     }
 
@@ -107,6 +111,7 @@ export function collectZephrenPackages(
       dir,
       exists: true,
       hasPublishScript: Boolean(pkgJson.scripts?.[PUBLISH_SCRIPT]),
+      deps,
     });
   }
 
@@ -115,6 +120,70 @@ export function collectZephrenPackages(
   }
 
   return ordered;
+}
+
+/**
+ * Returns true if a local package git repository has uncommitted changes
+ * or unpushed commits ahead of its upstream branch.
+ */
+export function hasPackageChanges(dir: string): boolean {
+  const statusResult = Bun.spawnSync(["git", "status", "--porcelain"], {
+    cwd: dir,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  if (statusResult.exitCode !== 0) {
+    return false;
+  }
+
+  if (statusResult.stdout.toString().trim().length > 0) {
+    return true;
+  }
+
+  // Also detect local commits that have not yet been pushed to the remote
+  const aheadResult = Bun.spawnSync(["git", "rev-list", "--count", "@{u}..HEAD"], {
+    cwd: dir,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  if (aheadResult.exitCode === 0) {
+    const aheadCount = Number.parseInt(aheadResult.stdout.toString().trim(), 10);
+    if (aheadCount > 0) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Selects packages in dependency-first order that either have local changes
+ * or depend (directly or transitively) on another selected package.
+ */
+export function selectPackagesToPublish(
+  packages: ZephrenPackage[],
+  hasChanges: (pkg: ZephrenPackage) => boolean = (pkg) => hasPackageChanges(pkg.dir)
+): ZephrenPackage[] {
+  const selectedNames = new Set<string>();
+  const selected: ZephrenPackage[] = [];
+
+  // Since packages are ordered dependencies-first, a single pass propagates
+  // changes transitively to all dependent packages.
+  for (const pkg of packages) {
+    if (!pkg.exists || !pkg.hasPublishScript) {
+      continue;
+    }
+
+    const hasChangedDep = pkg.deps.some((dep) => selectedNames.has(dep));
+    if (hasChangedDep || hasChanges(pkg)) {
+      selectedNames.add(pkg.name);
+      selected.push(pkg);
+    }
+  }
+
+  return selected;
 }
 
 /**
@@ -311,7 +380,16 @@ export async function runZephrenPublish(
   }
 
   const filterSet = requestedNames.length > 0 ? new Set(requestedNames) : null;
-  const targets = filterSet ? packages.filter((pkg) => filterSet.has(pkg.name)) : packages;
+  const targets = filterSet
+    ? packages.filter((pkg) => filterSet.has(pkg.name))
+    : selectPackagesToPublish(packages);
+
+  if (targets.length === 0) {
+    console.log("[skip] No @zephren/* packages have changes to publish.");
+    return;
+  }
+
+  console.log(`[plan] Publishing ${targets.map((pkg) => pkg.label).join(", ")}`);
   const publishedVersions = new Map<string, string>();
 
   for (const pkg of targets) {

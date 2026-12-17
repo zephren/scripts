@@ -1,6 +1,6 @@
 {
   "name": "@zephren/scripts",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Shared CLI scripts for linking and publishing @zephren/* packages",
   "type": "module",
   "main": "./dist/index.js",

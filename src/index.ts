@@ -12,7 +12,9 @@ export {
   collectZephrenPackages,
   extractZephrenDeps,
   formatUpdatedRange,
+  hasPackageChanges,
   runZephrenPublish,
+  selectPackagesToPublish,
   updateZephrenDependencies,
 } from "./publish";
 export type { ZephrenPackage, ZephrenPublishOptions } from "./publish";

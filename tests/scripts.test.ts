@@ -6,7 +6,9 @@ import {
   collectProjects,
   collectZephrenPackages,
   formatUpdatedRange,
+  hasPackageChanges,
   linkProject,
+  selectPackagesToPublish,
 } from "../src";
 
 const tempDirs: string[] = [];
@@ -108,5 +110,61 @@ describe("@zephren/scripts", () => {
     expect(formatUpdatedRange("^0.1.0", "0.1.1")).toBe("^0.1.1");
     expect(formatUpdatedRange("~0.1.0", "0.1.1")).toBe("~0.1.1");
     expect(formatUpdatedRange("0.1.0", "0.1.1")).toBe("0.1.1");
+  });
+
+  it("selectPackagesToPublish includes changed packages and transitive dependents only", () => {
+    const tmp = createTempDir();
+    const rootDir = path.join(tmp, "app");
+    const packagesDir = path.join(tmp, "packages");
+
+    writeJson(path.join(rootDir, "package.json"), {
+      name: "sample-app",
+      dependencies: {
+        "@zephren/top": "^0.1.0",
+        "@zephren/unrelated": "^0.1.0",
+      },
+    });
+    writeJson(path.join(packagesDir, "top", "package.json"), {
+      name: "@zephren/top",
+      dependencies: { "@zephren/mid": "^0.1.0" },
+      scripts: { "package:publish": "echo publish" },
+    });
+    writeJson(path.join(packagesDir, "mid", "package.json"), {
+      name: "@zephren/mid",
+      dependencies: { "@zephren/base": "^0.1.0" },
+      scripts: { "package:publish": "echo publish" },
+    });
+    writeJson(path.join(packagesDir, "base", "package.json"), {
+      name: "@zephren/base",
+      scripts: { "package:publish": "echo publish" },
+    });
+    writeJson(path.join(packagesDir, "unrelated", "package.json"), {
+      name: "@zephren/unrelated",
+      scripts: { "package:publish": "echo publish" },
+    });
+
+    const packages = collectZephrenPackages(rootDir, packagesDir);
+
+    const selected = selectPackagesToPublish(packages, (pkg) => pkg.name === "base");
+    expect(selected.map((p) => p.name)).toEqual(["base", "mid", "top"]);
+
+    const noneSelected = selectPackagesToPublish(packages, () => false);
+    expect(noneSelected).toEqual([]);
+  });
+
+  it("hasPackageChanges detects uncommitted changes in a git repo", () => {
+    const repoDir = createTempDir();
+    writeJson(path.join(repoDir, "package.json"), { name: "@zephren/sample" });
+
+    Bun.spawnSync(["git", "init"], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
+    Bun.spawnSync(["git", "config", "user.email", "test@example.com"], { cwd: repoDir });
+    Bun.spawnSync(["git", "config", "user.name", "Test"], { cwd: repoDir });
+    Bun.spawnSync(["git", "add", "."], { cwd: repoDir });
+    Bun.spawnSync(["git", "commit", "-m", "init"], { cwd: repoDir, stdout: "pipe", stderr: "pipe" });
+
+    expect(hasPackageChanges(repoDir)).toBe(false);
+
+    fs.writeFileSync(path.join(repoDir, "changed.txt"), "hello\n", "utf8");
+    expect(hasPackageChanges(repoDir)).toBe(true);
   });
 });
